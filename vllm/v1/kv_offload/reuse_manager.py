@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+import os
+
 """
 Reuse-frequency gating for CPU KV-cache offload stores.
 
@@ -36,7 +38,7 @@ class FilterReusedOffloadingManager(OffloadingManager):
     Args:
         backing: The underlying ``OffloadingManager`` to delegate to.
         store_threshold: A block must be seen at least this many times in
-            ``lookup()`` before it is eligible for offloading.  Must be >= 2
+            ``lookup()`` before it is eligible for offloading.  Must be >= 1
             (a value of 1 would be equivalent to no filtering).
         max_tracker_size: Maximum entries in the internal tracker's LRU table.
     """
@@ -44,12 +46,16 @@ class FilterReusedOffloadingManager(OffloadingManager):
     def __init__(
         self,
         backing: OffloadingManager,
-        store_threshold: int = 2,
+        store_threshold: int | None = None,
         max_tracker_size: int = 64_000,
     ):
-        if store_threshold < 2:
+        if store_threshold is None:
+            store_threshold = int(
+            os.getenv("VLLM_KV_OFFLOAD_STORE_THRESHOLD", "2")
+            )
+        if store_threshold < 1:
             raise ValueError(
-                "FilterReusedOffloadingManager store_threshold must be >= 2, "
+                "FilterReusedOffloadingManager store_threshold must be >= 1, "
                 f"got {store_threshold}"
             )
         if max_tracker_size < 1:
@@ -90,7 +96,18 @@ class FilterReusedOffloadingManager(OffloadingManager):
         eligible = [
             key for key in keys if self.counts.get(key, 0) >= self.store_threshold
         ]
-
+        key_counts = [self.counts.get(key, 0) for key in keys]
+        print(
+            f"[KV_OFFLOAD_DEBUG][prepare_store] "
+            f"threshold={self.store_threshold}, "
+            f"input={len(keys)}, "
+            f"eligible={len(eligible)}, "
+            f"skipped={len(keys) - len(eligible)}, "
+            f"count_min={min(key_counts) if key_counts else None}, "
+            f"count_max={max(key_counts) if key_counts else None}, "
+            f"count_sample={key_counts[:8]}",
+            flush=True,
+        )
         # Passing an empty list is intentional and safe — CPUOffloadingManager
         # handles it correctly, returning a PrepareStoreOutput with empty lists.
         # Delegate to the backing manager with only the eligible keys.

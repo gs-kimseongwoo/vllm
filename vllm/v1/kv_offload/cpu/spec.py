@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+import os
+
 from collections.abc import Iterator
 
 from vllm.config import VllmConfig
@@ -70,7 +72,17 @@ class CPUOffloadingSpec(OffloadingSpec):
             # store_threshold: how many times a block must appear in lookup()
             # before it is eligible for CPU offloading.  Values < 2 disable
             # filtering (a threshold of 1 equals no filter; 0 is the default).
-            store_threshold = int(self.extra_config.get("store_threshold", 0))
+            store_threshold = int(
+                os.getenv(
+                    "VLLM_KV_OFFLOAD_STORE_THRESHOLD",
+                    self.extra_config.get("store_threshold", 0),
+                )
+            )
+            print(
+                f"[KV_OFFLOAD_DEBUG][spec.py] extra_config={self.extra_config}, "
+                f"store_threshold={store_threshold}",
+                flush=True,
+            )
             if store_threshold >= 2:
                 max_tracker_size = int(
                     self.extra_config.get("max_tracker_size", 64_000)
